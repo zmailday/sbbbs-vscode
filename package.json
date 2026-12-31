@@ -1,0 +1,382 @@
+{
+  "name": "sbbbs-vscode",
+  "displayName": "烧饼论坛 (sb.sb)",
+  "description": "在 VS Code 中使用虚拟文档、Comment API 与 Vim 风格终端 TUI 浏览、发贴和回复烧饼论坛（sb.sb）",
+  "version": "0.1.0",
+  "publisher": "sbbbs-community",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zmailday/sbbbs-vscode.git"
+  },
+  "homepage": "https://github.com/zmailday/sbbbs-vscode#readme",
+  "bugs": {
+    "url": "https://github.com/zmailday/sbbbs-vscode/issues"
+  },
+  "engines": {
+    "vscode": "^1.90.0",
+    "node": ">=20.0.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "sb.sb",
+    "sbbbs",
+    "烧饼论坛",
+    "bbs",
+    "forum",
+    "tui",
+    "oidc"
+  ],
+  "main": "./dist/extension.js",
+  "bin": {
+    "sbbbs-tui": "./dist/tui.js"
+  },
+  "activationEvents": [
+    "onView:sbbbs.topics",
+    "onView:sbbbs.notifications",
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "sbbbs",
+          "title": "烧饼论坛",
+          "icon": "$(comment-discussion)"
+        }
+      ]
+    },
+    "views": {
+      "sbbbs": [
+        {
+          "id": "sbbbs.topics",
+          "name": "贴子列表"
+        },
+        {
+          "id": "sbbbs.notifications",
+          "name": "通知提醒"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "sbbbs.login",
+        "title": "OIDC 登录",
+        "category": "烧饼论坛",
+        "icon": "$(sign-in)"
+      },
+      {
+        "command": "sbbbs.logout",
+        "title": "退出登录",
+        "category": "烧饼论坛",
+        "icon": "$(sign-out)"
+      },
+      {
+        "command": "sbbbs.showAccount",
+        "title": "查看当前账号状态",
+        "category": "烧饼论坛",
+        "icon": "$(account)"
+      },
+      {
+        "command": "sbbbs.selectBoard",
+        "title": "切换版块",
+        "category": "烧饼论坛",
+        "icon": "$(list-filter)"
+      },
+      {
+        "command": "sbbbs.switchSort",
+        "title": "切换排序方式",
+        "category": "烧饼论坛",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "sbbbs.refreshTopics",
+        "title": "刷新贴子列表",
+        "category": "烧饼论坛",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sbbbs.loadMoreTopics",
+        "title": "加载更多贴子",
+        "category": "烧饼论坛",
+        "icon": "$(chevron-down)"
+      },
+      {
+        "command": "sbbbs.openTopic",
+        "title": "打开贴子详情",
+        "category": "烧饼论坛"
+      },
+      {
+        "command": "sbbbs.openTopicById",
+        "title": "按贴子 ID 打开",
+        "category": "烧饼论坛",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "sbbbs.refreshActiveTopic",
+        "title": "刷新当前贴子",
+        "category": "烧饼论坛",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sbbbs.loadMoreReplies",
+        "title": "加载更多楼层",
+        "category": "烧饼论坛",
+        "icon": "$(chevron-down)"
+      },
+      {
+        "command": "sbbbs.expandFloorReplies",
+        "title": "展开更多楼中楼",
+        "category": "烧饼论坛",
+        "icon": "$(unfold)"
+      },
+      {
+        "command": "sbbbs.replyTopic",
+        "title": "回复主贴",
+        "category": "烧饼论坛",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "sbbbs.replyTopicDraft",
+        "title": "回复当前贴子（多行草稿）",
+        "category": "烧饼论坛",
+        "icon": "$(reply)"
+      },
+      {
+        "command": "sbbbs.viewImage",
+        "title": "在 VS Code 中查看图片",
+        "category": "烧饼论坛",
+        "icon": "$(file-media)"
+      },
+      {
+        "command": "sbbbs.submitCommentReply",
+        "title": "发送回复",
+        "category": "烧饼论坛"
+      },
+      {
+        "command": "sbbbs.cancelCommentReply",
+        "title": "取消",
+        "category": "烧饼论坛"
+      },
+      {
+        "command": "sbbbs.newTopic",
+        "title": "发布新贴",
+        "category": "烧饼论坛",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "sbbbs.publishDraft",
+        "title": "提交当前草稿（发贴/回复）",
+        "category": "烧饼论坛",
+        "icon": "$(send)"
+      },
+      {
+        "command": "sbbbs.openNotification",
+        "title": "查看通知",
+        "category": "烧饼论坛"
+      },
+      {
+        "command": "sbbbs.refreshNotifications",
+        "title": "刷新通知",
+        "category": "烧饼论坛",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "sbbbs.markAllNotificationsRead",
+        "title": "全部通知标为已读",
+        "category": "烧饼论坛",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "sbbbs.openInBrowser",
+        "title": "在浏览器中打开原贴",
+        "category": "烧饼论坛",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "sbbbs.openTui",
+        "title": "打开终端 TUI",
+        "category": "烧饼论坛",
+        "icon": "$(terminal)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "sbbbs.selectBoard",
+          "when": "view == sbbbs.topics",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sbbbs.switchSort",
+          "when": "view == sbbbs.topics",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sbbbs.newTopic",
+          "when": "view == sbbbs.topics",
+          "group": "navigation@3"
+        },
+        {
+          "command": "sbbbs.refreshTopics",
+          "when": "view == sbbbs.topics",
+          "group": "navigation@4"
+        },
+        {
+          "command": "sbbbs.openTui",
+          "when": "view == sbbbs.topics",
+          "group": "navigation@5"
+        },
+        {
+          "command": "sbbbs.login",
+          "when": "view == sbbbs.topics && !sbbbs.signedIn",
+          "group": "navigation@6"
+        },
+        {
+          "command": "sbbbs.showAccount",
+          "when": "view == sbbbs.topics && sbbbs.signedIn",
+          "group": "navigation@6"
+        },
+        {
+          "command": "sbbbs.refreshNotifications",
+          "when": "view == sbbbs.notifications",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sbbbs.markAllNotificationsRead",
+          "when": "view == sbbbs.notifications && sbbbs.signedIn",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "sbbbs.openInBrowser",
+          "when": "view == sbbbs.topics && viewItem == topic",
+          "group": "inline"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "sbbbs.replyTopic",
+          "when": "resourceScheme == sbbbs",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sbbbs.refreshActiveTopic",
+          "when": "resourceScheme == sbbbs",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sbbbs.openInBrowser",
+          "when": "resourceScheme == sbbbs",
+          "group": "navigation@3"
+        },
+        {
+          "command": "sbbbs.publishDraft",
+          "when": "sbbbs.isDraftEditor",
+          "group": "navigation@1"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "sbbbs.submitCommentReply",
+          "when": "commentController == sbbbs-reply",
+          "group": "inline@1"
+        },
+        {
+          "command": "sbbbs.cancelCommentReply",
+          "when": "commentController == sbbbs-reply",
+          "group": "inline@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "烧饼论坛 (sb.sb)",
+      "properties": {
+        "sbbbs.baseUrl": {
+          "type": "string",
+          "default": "https://sb.sb",
+          "description": "论坛根地址（不含末尾斜杠）"
+        },
+        "sbbbs.oidc.clientId": {
+          "type": "string",
+          "default": "zbDiShXUYhS-Dj0YqqYuMCQGXOqISRI4DqfqIHGuZLw",
+          "description": "烧饼论坛 OIDC 公开客户端 client_id（内置默认公开客户端，无 secret，使用 PKCE S256）"
+        },
+        "sbbbs.oidc.clientSecret": {
+          "type": "string",
+          "default": "",
+          "description": "留空即可（公开客户端无 secret，强制使用 PKCE）；仅自建机密客户端时填写"
+        },
+        "sbbbs.oidc.redirectUri": {
+          "type": "string",
+          "default": "http://127.0.0.1:17492/callback",
+          "description": "在开发者应用中登记的本机回环回调地址（RFC 8252）"
+        },
+        "sbbbs.oidc.scopes": {
+          "type": "string",
+          "default": "openid profile api:read api:write offline_access",
+          "description": "OIDC 请求的 scope（不含私信 api:messages）"
+        },
+        "sbbbs.topicLayout": {
+          "type": "string",
+          "enum": [
+            "tree",
+            "flat"
+          ],
+          "default": "tree",
+          "description": "贴子楼层排版模式：tree（楼中楼）或 flat（平铺）"
+        },
+        "sbbbs.hidePinnedTopics": {
+          "type": "boolean",
+          "default": false,
+          "description": "贴子列表是否隐藏置顶贴"
+        },
+        "sbbbs.pageSize": {
+          "type": "number",
+          "default": 30,
+          "minimum": 10,
+          "maximum": 50,
+          "description": "每页加载的主题数量（10~50）"
+        },
+        "sbbbs.notificationPollSeconds": {
+          "type": "number",
+          "default": 180,
+          "minimum": 0,
+          "description": "登录状态下轮询未读通知的间隔秒数（0 表示禁用自动轮询，仅手动刷新；建议 >= 60）"
+        },
+        "sbbbs.browserMode": {
+          "type": "string",
+          "enum": [
+            "external",
+            "integrated"
+          ],
+          "default": "external",
+          "description": "在浏览器打开原贴时使用系统默认浏览器（external）或 VS Code 内置浏览器（integrated）"
+        },
+        "sbbbs.proxyUrl": {
+          "type": "string",
+          "default": "",
+          "description": "可选：显式指定 HTTP 代理地址（如 http://127.0.0.1:7897）；留空则优先直连并在失败时自动回退到环境变量或系统代理"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node esbuild.mjs --test && node --test dist-test/*.test.js",
+    "tui": "node dist/tui.js",
+    "package": "npm run build && npx --yes @vscode/vsce package --no-dependencies -o release/sbbbs-vscode-0.1.0.vsix",
+    "vscode:prepublish": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0"
+  }
+}
