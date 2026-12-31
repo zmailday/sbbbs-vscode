@@ -137,6 +137,7 @@ export interface ImageAnchor {
 export interface TopicDocumentModel {
   markdown: string;
   topicHeaderLine: number;
+  topicFooterLine: number;
   topicReplyAnchorLine: number;
   loadMoreFloorsLine: number | null;
   anchors: FloorAnchor[];
@@ -433,6 +434,10 @@ export function buildTopicDocument(
     );
   }
 
+  // Bottom action bar anchor (mirrors top CodeLens bar with breathing room)
+  pushLines('');
+  const topicFooterLine = pushLines('');
+
   // Extract inline `[查看图片...](url)` links so VS Code can offer 1-click in-editor image preview
   const images: ImageAnchor[] = [];
   const imageLinkRe = /\[(查看图片(?::[^\]]*)?)\]\((https?:\/\/[^)\s]+)\)/g;
@@ -454,6 +459,7 @@ export function buildTopicDocument(
   return {
     markdown: lines.join('\n'),
     topicHeaderLine,
+    topicFooterLine,
     topicReplyAnchorLine,
     loadMoreFloorsLine,
     anchors,

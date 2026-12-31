@@ -89,53 +89,53 @@ export class TopicDocumentProvider
 
     const { model, state } = entry;
     const lenses: vscode.CodeLens[] = [];
-    const headerRange = new vscode.Range(
-      model.topicHeaderLine,
-      0,
-      model.topicHeaderLine,
-      0
-    );
 
-    if (state.detail.can_reply) {
+    const pushTopicActionBar = (line: number): void => {
+      const range = new vscode.Range(line, 0, line, 0);
+      if (state.detail.can_reply) {
+        lenses.push(
+          new vscode.CodeLens(range, {
+            title: '$(comment) 回复主贴',
+            command: 'sbbbs.replyTopic',
+            arguments: [{ topicId }],
+          })
+        );
+      }
+
       lenses.push(
-        new vscode.CodeLens(headerRange, {
-          title: '$(comment) 回复主贴',
-          command: 'sbbbs.replyTopic',
-          arguments: [{ topicId }],
-        })
-      );
-    }
-
-    lenses.push(
-      new vscode.CodeLens(headerRange, {
-        title: '$(refresh) 刷新贴子',
-        command: 'sbbbs.refreshActiveTopic',
-        arguments: [topicId],
-      })
-    );
-
-    lenses.push(
-      new vscode.CodeLens(headerRange, {
-        title: '$(globe) 浏览器打开',
-        command: 'sbbbs.openInBrowser',
-        arguments: [
-          {
-            url: state.detail.url || `/t/${topicId}/`,
-            topicId,
-          },
-        ],
-      })
-    );
-
-    if (state.nextCursor) {
-      lenses.push(
-        new vscode.CodeLens(headerRange, {
-          title: `$(chevron-down) 加载更多楼层 (${state.items.length}/${state.detail.floor_count})`,
-          command: 'sbbbs.loadMoreReplies',
+        new vscode.CodeLens(range, {
+          title: '$(refresh) 刷新贴子',
+          command: 'sbbbs.refreshActiveTopic',
           arguments: [topicId],
         })
       );
-    }
+
+      lenses.push(
+        new vscode.CodeLens(range, {
+          title: '$(globe) 浏览器打开',
+          command: 'sbbbs.openInBrowser',
+          arguments: [
+            {
+              url: state.detail.url || `/t/${topicId}/`,
+              topicId,
+            },
+          ],
+        })
+      );
+
+      if (state.nextCursor) {
+        lenses.push(
+          new vscode.CodeLens(range, {
+            title: `$(chevron-down) 加载更多楼层 (${state.items.length}/${state.detail.floor_count})`,
+            command: 'sbbbs.loadMoreReplies',
+            arguments: [topicId],
+          })
+        );
+      }
+    };
+
+    // Top action bar
+    pushTopicActionBar(model.topicHeaderLine);
 
     // Add 1-click in-VS Code image preview CodeLenses on lines containing images
     const imagesByLine = new Map<number, typeof model.images>();
@@ -176,21 +176,8 @@ export class TopicDocumentProvider
       }
     }
 
-    if (model.loadMoreFloorsLine !== null && state.nextCursor) {
-      const moreRange = new vscode.Range(
-        model.loadMoreFloorsLine,
-        0,
-        model.loadMoreFloorsLine,
-        0
-      );
-      lenses.push(
-        new vscode.CodeLens(moreRange, {
-          title: `$(chevron-down) 加载更多楼层（已加载 ${state.items.length}/${state.detail.floor_count}）`,
-          command: 'sbbbs.loadMoreReplies',
-          arguments: [topicId],
-        })
-      );
-    }
+    // Bottom action bar (same Reply / Refresh / Browser / Load More buttons at bottom of post)
+    pushTopicActionBar(model.topicFooterLine);
 
     return lenses;
   }

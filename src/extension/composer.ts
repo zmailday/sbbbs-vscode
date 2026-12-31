@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import { SbbbsClient } from '../core/client';
 import { formatUserError } from '../core/errors';
 import { openUrlInBrowser } from './browserFallback';
+import { showFullNotice } from './noticeHelper';
 import { executeWriteWithGuidance } from './postingNotice';
 import { TopicDocumentProvider } from './topicDocumentProvider';
 
@@ -379,9 +380,10 @@ export class DraftComposer implements vscode.CodeLensProvider, vscode.Disposable
       await this.closeAndCleanupDraft(doc);
 
       if (res.held && res.review && res.review_url) {
-        const pick = await vscode.window.showInformationMessage(
+        const pick = await showFullNotice(
+          '主题已提交（等待首贴审核）',
           res.message || '主题已提交，等待首贴审核',
-          '查看审核进度'
+          ['查看审核进度']
         );
         if (pick === '查看审核进度') {
           await openUrlInBrowser(
@@ -390,7 +392,7 @@ export class DraftComposer implements vscode.CodeLensProvider, vscode.Disposable
           );
         }
       } else {
-        vscode.window.showInformationMessage(res.message || '发贴成功！');
+        await showFullNotice('发贴成功', res.message || '发贴成功！');
       }
 
       this.onTopicCreated();
@@ -444,9 +446,10 @@ export class DraftComposer implements vscode.CodeLensProvider, vscode.Disposable
       this.topicDocs.applyCreatedReply(meta.topicId, res);
 
       if (res.held && res.review && res.review_url) {
-        const pick = await vscode.window.showInformationMessage(
+        const pick = await showFullNotice(
+          '回复已提交（等待首贴审核）',
           res.message || '回复已提交，等待首贴审核',
-          '查看审核进度'
+          ['查看审核进度']
         );
         if (pick === '查看审核进度') {
           await openUrlInBrowser(
@@ -455,7 +458,8 @@ export class DraftComposer implements vscode.CodeLensProvider, vscode.Disposable
           );
         }
       } else {
-        vscode.window.showInformationMessage(
+        await showFullNotice(
+          `回复成功（#${res.no}）`,
           res.message || `回复成功（#${res.no}）`
         );
       }

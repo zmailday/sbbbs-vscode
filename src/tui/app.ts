@@ -51,11 +51,13 @@ interface RenderedDetailLine {
 type ModalState =
   | null
   | { kind: 'help' }
+  | { kind: 'notice'; title: string; message: string }
   | {
       kind: 'input';
       title: string;
       hint: string;
       value: string;
+      multiline?: boolean;
       allowEditor?: boolean;
       editorHeader?: string;
       onSubmit: (value: string) => Promise<void>;
@@ -500,6 +502,14 @@ export class SbbbsTuiApp {
         });
       }
     }
+
+    // Trim trailing empty lines added for VS Code bottom CodeLens spacing
+    while (
+      this.detailLines.length > 0 &&
+      this.detailLines[this.detailLines.length - 1].text.trim() === ''
+    ) {
+      this.detailLines.pop();
+    }
   }
 
   private async loadNotifications(append: boolean): Promise<void> {
@@ -764,6 +774,15 @@ export class SbbbsTuiApp {
     }
   }
 
+  private showFullResultMessage(title: string, message: string): void {
+    const clean = message.trim() || title;
+    this.setStatus(clean);
+    if (clean.includes('\n') || stringWidth(clean) > Math.max(36, this.screen.cols - 24)) {
+      this.modal = { kind: 'notice', title, message: clean };
+      this.render();
+    }
+  }
+
   private openReplyModal(): void {
     if (!this.topicState) {
       return;
@@ -793,8 +812,9 @@ export class SbbbsTuiApp {
     this.modal = {
       kind: 'input',
       title,
-      hint: '输入回复内容，Enter 发送，Ctrl+E 调用外部编辑器写多行 Markdown，Esc 取消',
+      hint: 'Enter 换行 · Ctrl+Enter (或 Ctrl+S) 发布回复 · Ctrl+E 外部编辑器 · Esc 取消',
       value: prefix,
+      multiline: true,
       allowEditor: true,
       editorHeader: `<!-- ${title}（保存并关闭编辑器即可返回提交） -->`,
       onSubmit: async (text) => {
@@ -835,7 +855,10 @@ export class SbbbsTuiApp {
             }
             this.rebuildDetailLines();
           }
-          this.setStatus(res.message || `回复成功（#${res.no}）`);
+          this.showFullResultMessage(
+            `回复成功（#${res.no}）`,
+            res.message || `回复成功（#${res.no}）`
+          );
         } catch (err) {
           this.setStatus(`回复失败：${formatUserError(err)}`, true);
         } finally {
@@ -880,8 +903,9 @@ export class SbbbsTuiApp {
         this.modal = {
           kind: 'input',
           title: `发布新贴到「${forum.name}」 · 第 2/2 步：正文`,
-          hint: '输入正文按 Enter 发布，或按 Ctrl+E 调用外部编辑器写长文 Markdown，Esc 取消',
+          hint: 'Enter 换行 · Ctrl+Enter (或 Ctrl+S) 发布新贴 · Ctrl+E 外部编辑器 · Esc 取消',
           value: '',
+          multiline: true,
           allowEditor: true,
           editorHeader: `<!-- 发布新贴到「${forum.name}」| 标题：${title}（保存关闭即发布） -->`,
           onSubmit: async (bodyRaw) => {
@@ -905,13 +929,13 @@ export class SbbbsTuiApp {
               if (!res) {
                 return;
               }
-              this.setStatus(res.message || '发贴成功');
               this.busy = false;
               if (!res.held && res.id) {
                 await this.openTopic(res.id);
               } else {
                 await this.loadTopics(false);
               }
+              this.showFullResultMessage('发贴成功', res.message || '发贴成功');
               return;
             } catch (err) {
               this.setStatus(`发贴失败：${formatUserError(err)}`, true);
@@ -963,6 +987,11 @@ export class SbbbsTuiApp {
       return;
     }
 
+    if (!ev.ctrl && ev.name === 'Q') {
+      this.stop();
+      return;
+    }
+
     if (this.view === 'topics') {
       await this.handleTopicsKey(ev);
     } else if (this.view === 'detail') {
@@ -979,12 +1008,13 @@ export class SbbbsTuiApp {
       return;
     }
 
-    if (this.modal.kind === 'help') {
+    if (this.modal.kind === 'help' || this.modal.kind === 'notice') {
       if (
         ev.name === 'escape' ||
         ev.name === 'q' ||
         ev.name === '?' ||
-        ev.name === 'enter'
+        ev.name === 'enter' ||
+        ev.name === ' '
       ) {
         this.modal = null;
         this.render();
@@ -1029,7 +1059,14 @@ export class SbbbsTuiApp {
     }
 
     if (this.modal.kind === 'newTopicBoard') {
-      if (ev.name === 'escape' || ev.name === 'q' || ev.name === 'h') {
+      const pageRows = Math.max(1, this.screen.rows - 6);
+      const half = Math.max(1, Math.floor(pageRows / 2));
+      if (
+        ev.name === 'escape' ||
+        ev.name === 'q' ||
+        ev.name === 'h' ||
+        ev.name === 'left'
+      ) {
         this.modal = null;
         this.render();
         return;
@@ -1047,7 +1084,50 @@ export class SbbbsTuiApp {
         this.render();
         return;
       }
-      if (ev.name === 'enter' || ev.name === 'l') {
+      if (
+        ev.name === 'pagedown' ||
+        (ev.ctrl && ev.name === 'f') ||
+        ev.name === ' '
+      ) {
+        this.modal.selectedIndex = Math.min(
+          this.modal.boards.length - 1,
+          this.modal.selectedIndex + pageRows
+        );
+        this.render();
+        return;
+      }
+      if (ev.name === 'pageup' || (ev.ctrl && ev.name === 'b')) {
+        this.modal.selectedIndex = Math.max(
+          0,
+          this.modal.selectedIndex - pageRows
+        );
+        this.render();
+        return;
+      }
+      if (ev.ctrl && ev.name === 'd') {
+        this.modal.selectedIndex = Math.min(
+          this.modal.boards.length - 1,
+          this.modal.selectedIndex + half
+        );
+        this.render();
+        return;
+      }
+      if (ev.ctrl && ev.name === 'u') {
+        this.modal.selectedIndex = Math.max(0, this.modal.selectedIndex - half);
+        this.render();
+        return;
+      }
+      if (ev.name === 'home') {
+        this.modal.selectedIndex = 0;
+        this.render();
+        return;
+      }
+      if (ev.name === 'G' || ev.name === 'end') {
+        this.modal.selectedIndex = Math.max(0, this.modal.boards.length - 1);
+        this.render();
+        return;
+      }
+      if (ev.name === 'enter' || ev.name === 'l' || ev.name === 'right') {
         const forum = this.modal.boards[this.modal.selectedIndex];
         if (forum) {
           this.startNewTopicTitleInput(forum);
@@ -1073,11 +1153,27 @@ export class SbbbsTuiApp {
         }
         return;
       }
-      if (ev.name === 'enter') {
-        const val = this.modal.value;
-        const submit = this.modal.onSubmit;
-        await submit(val);
-        return;
+      if (this.modal.multiline) {
+        // Multiline reply/body composer: Ctrl+Enter (or Ctrl+S) submits; Enter inserts newline
+        if ((ev.name === 'enter' && ev.ctrl) || (ev.ctrl && ev.name === 's')) {
+          const val = this.modal.value;
+          const submit = this.modal.onSubmit;
+          await submit(val);
+          return;
+        }
+        if (ev.name === 'enter' && !ev.ctrl) {
+          this.modal.value += '\n';
+          this.render();
+          return;
+        }
+      } else {
+        // Single-line input (title / client_id): Enter or Ctrl+Enter submits
+        if (ev.name === 'enter' || (ev.ctrl && ev.name === 's')) {
+          const val = this.modal.value;
+          const submit = this.modal.onSubmit;
+          await submit(val);
+          return;
+        }
       }
       if (ev.name === 'backspace') {
         const chars = Array.from(this.modal.value);
@@ -1134,13 +1230,28 @@ export class SbbbsTuiApp {
       this.render();
       return;
     }
-    if ((ev.ctrl && ev.name === 'd') || ev.name === 'pagedown') {
+    if (ev.name === 'pagedown' || (ev.ctrl && ev.name === 'f') || ev.name === ' ') {
+      this.topicIndex = Math.min(
+        Math.max(0, list.length - 1),
+        this.topicIndex + listRows
+      );
+      this.ensureTopicScroll(listRows);
+      this.render();
+      return;
+    }
+    if (ev.name === 'pageup' || (ev.ctrl && ev.name === 'b')) {
+      this.topicIndex = Math.max(0, this.topicIndex - listRows);
+      this.ensureTopicScroll(listRows);
+      this.render();
+      return;
+    }
+    if (ev.ctrl && ev.name === 'd') {
       this.topicIndex = Math.min(Math.max(0, list.length - 1), this.topicIndex + half);
       this.ensureTopicScroll(listRows);
       this.render();
       return;
     }
-    if ((ev.ctrl && ev.name === 'u') || ev.name === 'pageup') {
+    if (ev.ctrl && ev.name === 'u') {
       this.topicIndex = Math.max(0, this.topicIndex - half);
       this.ensureTopicScroll(listRows);
       this.render();
@@ -1168,7 +1279,7 @@ export class SbbbsTuiApp {
       }
       return;
     }
-    if (ev.name === ']' || ev.name === 'm') {
+    if (ev.name === ']') {
       await this.loadTopics(true);
       return;
     }
@@ -1222,6 +1333,9 @@ export class SbbbsTuiApp {
   }
 
   private async handleBoardsKey(ev: KeyEvent): Promise<void> {
+    const pageRows = Math.max(1, this.screen.rows - 4);
+    const half = Math.max(1, Math.floor(pageRows / 2));
+
     if (ev.name === 'escape' || ev.name === 'q' || ev.name === 'h' || ev.name === 'left') {
       this.view = 'topics';
       this.render();
@@ -1237,11 +1351,36 @@ export class SbbbsTuiApp {
       this.render();
       return;
     }
+    if (ev.name === 'pagedown' || (ev.ctrl && ev.name === 'f') || ev.name === ' ') {
+      this.boardIndex = Math.min(this.boards.length - 1, this.boardIndex + pageRows);
+      this.render();
+      return;
+    }
+    if (ev.name === 'pageup' || (ev.ctrl && ev.name === 'b')) {
+      this.boardIndex = Math.max(0, this.boardIndex - pageRows);
+      this.render();
+      return;
+    }
+    if (ev.ctrl && ev.name === 'd') {
+      this.boardIndex = Math.min(this.boards.length - 1, this.boardIndex + half);
+      this.render();
+      return;
+    }
+    if (ev.ctrl && ev.name === 'u') {
+      this.boardIndex = Math.max(0, this.boardIndex - half);
+      this.render();
+      return;
+    }
     if (ev.name === 'g') {
       this.pendingG = true;
       return;
     }
-    if (ev.name === 'G') {
+    if (ev.name === 'home') {
+      this.boardIndex = 0;
+      this.render();
+      return;
+    }
+    if (ev.name === 'G' || ev.name === 'end') {
       this.boardIndex = Math.max(0, this.boards.length - 1);
       this.render();
       return;
@@ -1276,12 +1415,22 @@ export class SbbbsTuiApp {
       this.render();
       return;
     }
-    if ((ev.ctrl && ev.name === 'd') || ev.name === 'pagedown' || ev.name === ' ') {
+    if (ev.name === 'pagedown' || (ev.ctrl && ev.name === 'f') || ev.name === ' ') {
+      this.detailScroll = Math.min(maxScroll, this.detailScroll + bodyRows);
+      this.render();
+      return;
+    }
+    if (ev.name === 'pageup' || (ev.ctrl && ev.name === 'b')) {
+      this.detailScroll = Math.max(0, this.detailScroll - bodyRows);
+      this.render();
+      return;
+    }
+    if (ev.ctrl && ev.name === 'd') {
       this.detailScroll = Math.min(maxScroll, this.detailScroll + half);
       this.render();
       return;
     }
-    if ((ev.ctrl && ev.name === 'u') || ev.name === 'pageup') {
+    if (ev.ctrl && ev.name === 'u') {
       this.detailScroll = Math.max(0, this.detailScroll - half);
       this.render();
       return;
@@ -1349,12 +1498,33 @@ export class SbbbsTuiApp {
       await this.expandActiveFloorReplies();
       return;
     }
-    if (ev.name === ']' || ev.name === 'm') {
+    if (ev.name === ']') {
       await this.loadMoreFloors();
       return;
     }
     if (ev.name === 'R' && this.topicState) {
       await this.openTopic(this.topicState.detail.id);
+      return;
+    }
+    if (ev.name === 'b') {
+      this.boardIndex = Math.max(
+        0,
+        this.boards.findIndex(
+          (b) =>
+            b.slug === this.currentBoard.slug &&
+            b.kind === this.currentBoard.kind
+        )
+      );
+      this.view = 'boards';
+      this.render();
+      return;
+    }
+    if (ev.name === 'n') {
+      this.openNewTopicFlow();
+      return;
+    }
+    if (ev.name === 'N') {
+      await this.loadNotifications(false);
       return;
     }
     if (ev.name === 'L') {
@@ -1396,7 +1566,22 @@ export class SbbbsTuiApp {
       this.render();
       return;
     }
-    if ((ev.ctrl && ev.name === 'd') || ev.name === 'pagedown') {
+    if (ev.name === 'pagedown' || (ev.ctrl && ev.name === 'f') || ev.name === ' ') {
+      this.notifIndex = Math.min(
+        Math.max(0, this.notifications.length - 1),
+        this.notifIndex + listRows
+      );
+      this.ensureNotifScroll(listRows);
+      this.render();
+      return;
+    }
+    if (ev.name === 'pageup' || (ev.ctrl && ev.name === 'b')) {
+      this.notifIndex = Math.max(0, this.notifIndex - listRows);
+      this.ensureNotifScroll(listRows);
+      this.render();
+      return;
+    }
+    if (ev.ctrl && ev.name === 'd') {
       this.notifIndex = Math.min(
         Math.max(0, this.notifications.length - 1),
         this.notifIndex + half
@@ -1405,7 +1590,7 @@ export class SbbbsTuiApp {
       this.render();
       return;
     }
-    if ((ev.ctrl && ev.name === 'u') || ev.name === 'pageup') {
+    if (ev.ctrl && ev.name === 'u') {
       this.notifIndex = Math.max(0, this.notifIndex - half);
       this.ensureNotifScroll(listRows);
       this.render();
@@ -1415,7 +1600,12 @@ export class SbbbsTuiApp {
       this.pendingG = true;
       return;
     }
-    if (ev.name === 'G') {
+    if (ev.name === 'home') {
+      this.jumpTop();
+      this.render();
+      return;
+    }
+    if (ev.name === 'G' || ev.name === 'end') {
       this.notifIndex = Math.max(0, this.notifications.length - 1);
       this.ensureNotifScroll(listRows);
       this.render();
@@ -1472,6 +1662,40 @@ export class SbbbsTuiApp {
     }
     if (ev.name === 'R') {
       await this.loadNotifications(false);
+      return;
+    }
+    if (ev.name === 'b') {
+      this.boardIndex = Math.max(
+        0,
+        this.boards.findIndex(
+          (b) =>
+            b.slug === this.currentBoard.slug &&
+            b.kind === this.currentBoard.kind
+        )
+      );
+      this.view = 'boards';
+      this.render();
+      return;
+    }
+    if (ev.name === 'n') {
+      this.openNewTopicFlow();
+      return;
+    }
+    if (ev.name === 'L') {
+      await this.handleLoginOrLogout();
+      return;
+    }
+    if (ev.name === 'o') {
+      const n = this.notifications[this.notifIndex];
+      if (n?.topic?.id) {
+        const url = this.client.resolveWebUrl(
+          n.topic.url || `/t/${n.topic.id}/`
+        );
+        await openSystemBrowser(url).catch((e) =>
+          this.setStatus(`打开浏览器失败：${formatUserError(e)}`, true)
+        );
+        this.setStatus(`已在浏览器打开：${url}`);
+      }
     }
   }
 
@@ -1718,39 +1942,49 @@ export class SbbbsTuiApp {
     const out: string[] = [];
     let cursor: { row: number; col: number } | undefined;
 
+    if (this.modal?.kind === 'notice') {
+      out.push(style(` ${this.modal.title}`, ANSI.bold, ANSI.fgGreen));
+      out.push('');
+      const wrapped = wrapText(this.modal.message, Math.max(20, cols - 4));
+      for (const l of wrapped) {
+        if (out.length < height - 2) {
+          out.push(`  ${l}`);
+        }
+      }
+      out.push('');
+      out.push(style(' 按 Enter / Esc / 空格关闭提示', ANSI.fgGray));
+      while (out.length < height) out.push('');
+      return { lines: out };
+    }
+
     if (this.modal?.kind === 'help') {
       const helpLines = [
-        style(' 烧饼论坛 TUI · Vim 快捷键指南', ANSI.bold, ANSI.fgCyan),
+        style(' 烧饼论坛 TUI · 统一快捷键指南', ANSI.bold, ANSI.fgCyan),
         '',
-        ' 【通用与贴子列表】',
-        '   j / k, ↓ / ↑        向下 / 向上移动',
-        '   Ctrl+d / Ctrl+u     向下 / 向上翻半页',
-        '   gg / G              跳到顶部 / 底部',
-        '   Enter / l / →       打开选中贴子',
-        '   b                   切换版块（含今日热议）',
-        '   s                   切换排序（最新回复 / 最新发布）',
-        '   ] / m               加载下一页贴子',
-        '   n                   发布新贴（支持 Ctrl+E 调外部编辑器）',
-        '   N                   查看通知提醒（不含私信）',
-        '   R                   刷新当前视图',
-        '   o                   在系统浏览器打开原贴',
-        '   L                   OIDC 登录 / 退出登录',
-        '   q / Ctrl+c          退出 TUI',
+        ' 【全局导航（各视图统一）】',
+        '   j / ↓ , k / ↑            向下 / 向上移动',
+        '   PgDn / Ctrl+f / Space    向下翻整页',
+        '   PgUp / Ctrl+b            向上翻整页',
+        '   Ctrl+d / Ctrl+u          向下 / 向上翻半页',
+        '   gg / Home , G / End      跳到顶部 / 底部',
+        '   Enter / l / →            打开 / 确认',
+        '   h / ← / Esc / q          返回上一页（列表页按 q 退出）',
+        '   Q / Ctrl+c               直接退出 TUI',
+        '   ]                        加载下一页（贴子 / 楼层 / 通知统一）',
+        '   R                        刷新当前视图',
+        '   o                        在浏览器打开当前贴子',
+        '   b / n / N / L            切版块 / 发新贴 / 通知 / 登录或退出',
         '',
-        ' 【贴子详情】',
-        '   } / Tab             选中下一楼作为回复目标',
-        '   { / Shift+Tab       选中上一楼（到顶回主贴）',
-        '   0                   重置回复目标为主贴',
-        '   r                   回复主贴或当前选中楼层（自动带 @用户名 #楼层）',
-        '   e                   展开当前楼层的更多楼中楼回复',
-        '   ] / m               加载更多楼层',
-        '   h / ← / Esc / q     返回上一视图',
+        ' 【贴子列表】  s: 切换排序（最新回复 / 最新发布）',
+        ' 【通知列表】  m: 全部通知标为已读',
+        ' 【贴子详情】  }/Tab、{/Shift+Tab: 选回复目标楼层  0: 重置为主贴',
+        '               r: 回复主贴或选中楼层  e: 展开更多楼中楼',
+        ' 【回复/正文输入框】',
+        '   Enter                    换行',
+        '   Ctrl+Enter / Ctrl+S      发布 / 发送',
+        '   Ctrl+E / Ctrl+U / Esc    外部编辑器 / 清空 / 取消',
         '',
-        ' 【通知列表】',
-        '   Enter / l           直达对应贴子及楼层',
-        '   m                   全部通知标为已读',
-        '',
-        style(' 按 Esc / q / Enter 关闭帮助', ANSI.fgGray),
+        style(' 按 Esc / q / Enter / 空格关闭帮助', ANSI.fgGray),
       ];
       for (let i = 0; i < height; i++) {
         out.push(truncateWidth(helpLines[i] ?? '', cols));
@@ -1821,20 +2055,34 @@ export class SbbbsTuiApp {
       out.push(style(` ${truncateWidth(this.modal.hint, cols - 2)}`, ANSI.fgGray));
       out.push('');
 
-      const wrapped = wrapText(
-        `> ${this.modal.value}`,
-        Math.max(20, cols - 4)
-      );
       const startRow = out.length;
-      for (const l of wrapped) {
-        if (out.length < height) {
-          out.push(`  ${l}`);
+      const availableRows = Math.max(1, height - startRow);
+      const wrapWidth = Math.max(20, cols - 6);
+
+      const logicalLines = this.modal.value.split('\n');
+      const displayRows: string[] = [];
+      for (let li = 0; li < logicalLines.length; li++) {
+        const prefix = this.modal.multiline ? `${String(li + 1).padStart(2, ' ')} │ ` : '> ';
+        const contPrefix = this.modal.multiline ? '   │ ' : '  ';
+        const wrapped = wrapText(logicalLines[li], wrapWidth);
+        for (let wi = 0; wi < wrapped.length; wi++) {
+          displayRows.push(`${wi === 0 ? prefix : contPrefix}${wrapped[wi]}`);
         }
       }
-      const lastLine = wrapped[wrapped.length - 1] ?? '> ';
+
+      const visibleSlice =
+        displayRows.length > availableRows
+          ? displayRows.slice(displayRows.length - availableRows)
+          : displayRows;
+
+      for (const rowText of visibleSlice) {
+        out.push(`  ${rowText}`);
+      }
+
+      const lastRow = visibleSlice[visibleSlice.length - 1] ?? '> ';
       cursor = {
-        row: 1 + startRow + Math.max(0, wrapped.length - 1),
-        col: Math.min(cols - 1, 2 + stringWidth(lastLine)),
+        row: 1 + startRow + Math.max(0, visibleSlice.length - 1),
+        col: Math.min(cols - 1, 2 + stringWidth(lastRow)),
       };
       while (out.length < height) out.push('');
       return { lines: out, cursor };
@@ -1878,19 +2126,24 @@ export class SbbbsTuiApp {
   private renderHintsBar(cols: number): string {
     let hints = '';
     if (this.modal?.kind === 'input') {
-      hints = 'Enter:提交 | Ctrl+E:外部编辑器 | Ctrl+U:清空 | Esc:取消';
+      hints = this.modal.multiline
+        ? 'Ctrl+Enter/Ctrl+S:发布 | Enter:换行 | Ctrl+E:外部编辑器 | Ctrl+U:清空 | Esc:取消'
+        : 'Enter:确认 | Ctrl+U:清空 | Esc:取消';
     } else if (this.modal?.kind === 'postingNotice') {
       hints = 'Enter:确认已阅读(倒计时结束后) | Esc:取消';
+    } else if (this.modal?.kind === 'notice') {
+      hints = 'Enter/Esc/空格:关闭提示';
     } else if (this.view === 'topics') {
       hints =
-        'j/k:移动 Enter:看贴 b:版块 s:排序 ]:更多 n:发贴 N:通知 R:刷新 o:浏览器 L:登录/退出 ?:帮助 q:退出';
+        'j/k/↑/↓:移动 PgUp/PgDn/Space:翻页 Enter:看贴 ]:下一页 b:版块 s:排序 n:发贴 N:通知 R:刷新 o:浏览器 L:登录 ?:帮助 q:退出';
     } else if (this.view === 'detail') {
       hints =
-        'j/k:滚动 }/{:选楼层 0:主贴 r:回复 e:展开楼中楼 ]:更多楼层 R:刷新 o:浏览器 h/q:返回 ?:帮助';
+        'j/k/↑/↓:滚动 PgUp/PgDn/Space:翻页 }/{:选楼层 0:主贴 r:回复 e:楼中楼 ]:下一页 R:刷新 o:浏览器 h/Esc:返回 ?:帮助';
     } else if (this.view === 'notifications') {
-      hints = 'j/k:移动 Enter:直达贴子 m:全部已读 ]:更多 R:刷新 h/q:返回';
+      hints =
+        'j/k/↑/↓:移动 PgUp/PgDn/Space:翻页 Enter:直达贴子 m:全部已读 ]:下一页 R:刷新 o:浏览器 h/Esc:返回';
     } else if (this.view === 'boards') {
-      hints = 'j/k:选择版块 Enter:确认 Esc/q:返回';
+      hints = 'j/k/↑/↓:选择版块 PgUp/PgDn:翻页 Enter:确认 h/Esc:返回';
     }
     return style(truncateWidth(` ${hints}`, cols), ANSI.fgGray);
   }

@@ -1516,7 +1516,7 @@ var SbbbsClient = class {
       headers: {
         Accept: "image/*,*/*;q=0.8",
         Referer: `${this.getBaseUrl()}/`,
-        "User-Agent": "sbbbs-vscode/0.1.0"
+        "User-Agent": "sbbbs-vscode/1.0.0"
       },
       signal: AbortSignal.timeout(2e4)
     });
@@ -1626,7 +1626,7 @@ var SbbbsClient = class {
     for (let attempt = 0; attempt < 2; attempt++) {
       const headers = {
         Accept: "application/json",
-        "User-Agent": "sbbbs-vscode/0.1.0"
+        "User-Agent": "sbbbs-vscode/1.0.0"
       };
       if (accessToken) {
         headers.Authorization = `Bearer ${accessToken}`;
@@ -2289,6 +2289,8 @@ function buildTopicDocument(state, baseUrl = "https://sb.sb") {
       `> \u8FD8\u6709\u66F4\u591A\u697C\u5C42\u672A\u52A0\u8F7D\uFF08\u5DF2\u52A0\u8F7D ${state.items.length}/${detail.floor_count}\uFF09\uFF0C\u53EF\u70B9\u51FB\u6B64\u5904 CodeLens \u6216\u6267\u884C\u300C\u70E7\u997C\u8BBA\u575B: \u52A0\u8F7D\u66F4\u591A\u697C\u5C42\u300D\u3002`
     );
   }
+  pushLines("");
+  const topicFooterLine = pushLines("");
   const images = [];
   const imageLinkRe = /\[(查看图片(?::[^\]]*)?)\]\((https?:\/\/[^)\s]+)\)/g;
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
@@ -2309,6 +2311,7 @@ function buildTopicDocument(state, baseUrl = "https://sb.sb") {
   return {
     markdown: lines.join("\n"),
     topicHeaderLine,
+    topicFooterLine,
     topicReplyAnchorLine,
     loadMoreFloorsLine,
     anchors,
@@ -2441,6 +2444,21 @@ var NotificationReadTracker = class {
 };
 
 // src/tui/input.ts
+function decodeCsiModifiers(modStr) {
+  if (!modStr) {
+    return { shift: false, meta: false, ctrl: false };
+  }
+  const mod = Number.parseInt(modStr.split(":")[0], 10);
+  if (!Number.isFinite(mod) || mod <= 1) {
+    return { shift: false, meta: false, ctrl: false };
+  }
+  const bits = mod - 1;
+  return {
+    shift: Boolean(bits & 1),
+    meta: Boolean(bits & 2),
+    ctrl: Boolean(bits & 4)
+  };
+}
 function parseInputChunk(buf) {
   const str = buf.toString("utf8");
   const events = [];
@@ -2464,15 +2482,103 @@ function parseInputChunk(buf) {
       const next = str[i + 1];
       if (next === "[") {
         const rest = str.slice(i + 2);
-        const m = rest.match(/^([0-9;]*)([A-Za-z~])/);
+        const m = rest.match(/^([0-9;:]*)([A-Za-z~])/);
         if (m) {
           const params = m[1];
           const final = m[2];
           const consumed = 2 + m[0].length;
           const raw = str.slice(i, i + consumed);
           i += consumed;
+          const parts = params ? params.split(";") : [];
+          if (final === "u") {
+            const keyCode = Number.parseInt(parts[0]?.split(":")[0] || "", 10);
+            const mods2 = decodeCsiModifiers(parts[1]);
+            if (keyCode === 13) {
+              events.push({
+                name: "enter",
+                char: mods2.ctrl ? "" : "\n",
+                ctrl: mods2.ctrl,
+                shift: mods2.shift,
+                meta: mods2.meta,
+                raw
+              });
+              continue;
+            }
+            if (keyCode === 9) {
+              events.push({
+                name: "tab",
+                char: mods2.ctrl || mods2.shift ? "" : "	",
+                ctrl: mods2.ctrl,
+                shift: mods2.shift,
+                meta: mods2.meta,
+                raw
+              });
+              continue;
+            }
+            if (keyCode === 27) {
+              events.push({
+                name: "escape",
+                char: "",
+                ctrl: mods2.ctrl,
+                shift: mods2.shift,
+                meta: mods2.meta,
+                raw
+              });
+              continue;
+            }
+            if (keyCode === 127 || keyCode === 8) {
+              events.push({
+                name: "backspace",
+                char: "",
+                ctrl: mods2.ctrl,
+                shift: mods2.shift,
+                meta: mods2.meta,
+                raw
+              });
+              continue;
+            }
+            if (Number.isFinite(keyCode) && keyCode >= 32) {
+              const glyph2 = String.fromCodePoint(keyCode);
+              events.push({
+                name: mods2.ctrl ? glyph2.toLowerCase() : glyph2,
+                char: mods2.ctrl ? "" : glyph2,
+                ctrl: mods2.ctrl,
+                shift: mods2.shift,
+                meta: mods2.meta,
+                raw
+              });
+              continue;
+            }
+          }
+          if (final === "~" && parts[0] === "27" && parts.length >= 3) {
+            const mods2 = decodeCsiModifiers(parts[1]);
+            const keyCode = Number.parseInt(parts[2], 10);
+            if (keyCode === 13) {
+              events.push({
+                name: "enter",
+                char: mods2.ctrl ? "" : "\n",
+                ctrl: mods2.ctrl,
+                shift: mods2.shift,
+                meta: mods2.meta,
+                raw
+              });
+              continue;
+            }
+            if (keyCode === 27) {
+              events.push({
+                name: "escape",
+                char: "",
+                ctrl: mods2.ctrl,
+                shift: mods2.shift,
+                meta: mods2.meta,
+                raw
+              });
+              continue;
+            }
+          }
+          const mods = parts.length >= 2 ? decodeCsiModifiers(parts[1]) : { shift: false, meta: false, ctrl: false };
           let name = "unknown";
-          let shift = false;
+          let shift = mods.shift;
           if (final === "A") name = "up";
           else if (final === "B") name = "down";
           else if (final === "C") name = "right";
@@ -2483,13 +2589,21 @@ function parseInputChunk(buf) {
             name = "tab";
             shift = true;
           } else if (final === "~") {
-            if (params === "1" || params === "7") name = "home";
-            else if (params === "4" || params === "8") name = "end";
-            else if (params === "3") name = "delete";
-            else if (params === "5") name = "pageup";
-            else if (params === "6") name = "pagedown";
+            const firstNum = parts[0];
+            if (firstNum === "1" || firstNum === "7") name = "home";
+            else if (firstNum === "4" || firstNum === "8") name = "end";
+            else if (firstNum === "3") name = "delete";
+            else if (firstNum === "5") name = "pageup";
+            else if (firstNum === "6") name = "pagedown";
           }
-          events.push({ name, char: "", ctrl: false, shift, meta: false, raw });
+          events.push({
+            name,
+            char: "",
+            ctrl: mods.ctrl,
+            shift,
+            meta: mods.meta,
+            raw
+          });
           continue;
         }
       } else if (next === "O" && i + 2 < str.length) {
@@ -2502,11 +2616,12 @@ function parseInputChunk(buf) {
           C: "right",
           D: "left",
           H: "home",
-          F: "end"
+          F: "end",
+          M: "enter"
         };
         events.push({
           name: map[final] ?? "unknown",
-          char: "",
+          char: final === "M" ? "\n" : "",
           ctrl: false,
           shift: false,
           meta: false,
@@ -2525,11 +2640,25 @@ function parseInputChunk(buf) {
       i += 1;
       continue;
     }
-    if (code === 13 || code === 10) {
+    if (code === 13) {
+      const hasLf = i + 1 < str.length && str.charCodeAt(i + 1) === 10;
       events.push({
         name: "enter",
         char: "\n",
         ctrl: false,
+        shift: false,
+        meta: false,
+        raw: hasLf ? "\r\n" : "\r"
+      });
+      i += hasLf ? 2 : 1;
+      continue;
+    }
+    if (code === 10) {
+      const isCtrlEnter = str.length === 1;
+      events.push({
+        name: "enter",
+        char: isCtrlEnter ? "" : "\n",
+        ctrl: isCtrlEnter,
         shift: false,
         meta: false,
         raw: ch
@@ -2706,6 +2835,8 @@ var ANSI = {
   bgGray: "\x1B[100m",
   altScreenOn: "\x1B[?1049h",
   altScreenOff: "\x1B[?1049l",
+  modifyOtherKeysOn: "\x1B[>4;1m",
+  modifyOtherKeysOff: "\x1B[>4;0m",
   cursorHide: "\x1B[?25l",
   cursorShow: "\x1B[?25h",
   clearScreen: "\x1B[2J",
@@ -2739,7 +2870,7 @@ var TerminalScreen = class {
     }
     process.stdin.resume();
     process.stdout.write(
-      ANSI.altScreenOn + ANSI.cursorHide + ANSI.clearScreen + ANSI.home
+      ANSI.altScreenOn + ANSI.modifyOtherKeysOn + ANSI.cursorHide + ANSI.clearScreen + ANSI.home
     );
   }
   suspend() {
@@ -2750,7 +2881,9 @@ var TerminalScreen = class {
       process.stdin.setRawMode(false);
     }
     process.stdin.pause();
-    process.stdout.write(ANSI.cursorShow + ANSI.altScreenOff);
+    process.stdout.write(
+      ANSI.modifyOtherKeysOff + ANSI.cursorShow + ANSI.altScreenOff
+    );
   }
   resume() {
     if (!this.active) {
@@ -2761,7 +2894,7 @@ var TerminalScreen = class {
     }
     process.stdin.resume();
     process.stdout.write(
-      ANSI.altScreenOn + ANSI.cursorHide + ANSI.clearScreen + ANSI.home
+      ANSI.altScreenOn + ANSI.modifyOtherKeysOn + ANSI.cursorHide + ANSI.clearScreen + ANSI.home
     );
   }
   leave() {
@@ -2780,7 +2913,9 @@ var TerminalScreen = class {
       }
     }
     process.stdin.pause();
-    process.stdout.write(ANSI.reset + ANSI.cursorShow + ANSI.altScreenOff);
+    process.stdout.write(
+      ANSI.reset + ANSI.modifyOtherKeysOff + ANSI.cursorShow + ANSI.altScreenOff
+    );
   }
   render(lines, showCursorAt) {
     if (!this.active) {
@@ -3191,6 +3326,9 @@ var SbbbsTuiApp = class {
         });
       }
     }
+    while (this.detailLines.length > 0 && this.detailLines[this.detailLines.length - 1].text.trim() === "") {
+      this.detailLines.pop();
+    }
   }
   async loadNotifications(append) {
     if (!this.signedIn) {
@@ -3432,6 +3570,14 @@ ${initialText}` : initialText;
       throw err;
     }
   }
+  showFullResultMessage(title, message) {
+    const clean = message.trim() || title;
+    this.setStatus(clean);
+    if (clean.includes("\n") || stringWidth(clean) > Math.max(36, this.screen.cols - 24)) {
+      this.modal = { kind: "notice", title, message: clean };
+      this.render();
+    }
+  }
   openReplyModal() {
     if (!this.topicState) {
       return;
@@ -3454,8 +3600,9 @@ ${initialText}` : initialText;
     this.modal = {
       kind: "input",
       title,
-      hint: "\u8F93\u5165\u56DE\u590D\u5185\u5BB9\uFF0CEnter \u53D1\u9001\uFF0CCtrl+E \u8C03\u7528\u5916\u90E8\u7F16\u8F91\u5668\u5199\u591A\u884C Markdown\uFF0CEsc \u53D6\u6D88",
+      hint: "Enter \u6362\u884C \xB7 Ctrl+Enter (\u6216 Ctrl+S) \u53D1\u5E03\u56DE\u590D \xB7 Ctrl+E \u5916\u90E8\u7F16\u8F91\u5668 \xB7 Esc \u53D6\u6D88",
       value: prefix,
+      multiline: true,
       allowEditor: true,
       editorHeader: `<!-- ${title}\uFF08\u4FDD\u5B58\u5E76\u5173\u95ED\u7F16\u8F91\u5668\u5373\u53EF\u8FD4\u56DE\u63D0\u4EA4\uFF09 -->`,
       onSubmit: async (text) => {
@@ -3496,7 +3643,10 @@ ${initialText}` : initialText;
             }
             this.rebuildDetailLines();
           }
-          this.setStatus(res.message || `\u56DE\u590D\u6210\u529F\uFF08#${res.no}\uFF09`);
+          this.showFullResultMessage(
+            `\u56DE\u590D\u6210\u529F\uFF08#${res.no}\uFF09`,
+            res.message || `\u56DE\u590D\u6210\u529F\uFF08#${res.no}\uFF09`
+          );
         } catch (err) {
           this.setStatus(`\u56DE\u590D\u5931\u8D25\uFF1A${formatUserError(err)}`, true);
         } finally {
@@ -3539,8 +3689,9 @@ ${initialText}` : initialText;
         this.modal = {
           kind: "input",
           title: `\u53D1\u5E03\u65B0\u8D34\u5230\u300C${forum.name}\u300D \xB7 \u7B2C 2/2 \u6B65\uFF1A\u6B63\u6587`,
-          hint: "\u8F93\u5165\u6B63\u6587\u6309 Enter \u53D1\u5E03\uFF0C\u6216\u6309 Ctrl+E \u8C03\u7528\u5916\u90E8\u7F16\u8F91\u5668\u5199\u957F\u6587 Markdown\uFF0CEsc \u53D6\u6D88",
+          hint: "Enter \u6362\u884C \xB7 Ctrl+Enter (\u6216 Ctrl+S) \u53D1\u5E03\u65B0\u8D34 \xB7 Ctrl+E \u5916\u90E8\u7F16\u8F91\u5668 \xB7 Esc \u53D6\u6D88",
           value: "",
+          multiline: true,
           allowEditor: true,
           editorHeader: `<!-- \u53D1\u5E03\u65B0\u8D34\u5230\u300C${forum.name}\u300D| \u6807\u9898\uFF1A${title}\uFF08\u4FDD\u5B58\u5173\u95ED\u5373\u53D1\u5E03\uFF09 -->`,
           onSubmit: async (bodyRaw) => {
@@ -3564,13 +3715,13 @@ ${initialText}` : initialText;
               if (!res) {
                 return;
               }
-              this.setStatus(res.message || "\u53D1\u8D34\u6210\u529F");
               this.busy = false;
               if (!res.held && res.id) {
                 await this.openTopic(res.id);
               } else {
                 await this.loadTopics(false);
               }
+              this.showFullResultMessage("\u53D1\u8D34\u6210\u529F", res.message || "\u53D1\u8D34\u6210\u529F");
               return;
             } catch (err) {
               this.setStatus(`\u53D1\u8D34\u5931\u8D25\uFF1A${formatUserError(err)}`, true);
@@ -3616,6 +3767,10 @@ ${initialText}` : initialText;
       this.render();
       return;
     }
+    if (!ev.ctrl && ev.name === "Q") {
+      this.stop();
+      return;
+    }
     if (this.view === "topics") {
       await this.handleTopicsKey(ev);
     } else if (this.view === "detail") {
@@ -3630,8 +3785,8 @@ ${initialText}` : initialText;
     if (!this.modal) {
       return;
     }
-    if (this.modal.kind === "help") {
-      if (ev.name === "escape" || ev.name === "q" || ev.name === "?" || ev.name === "enter") {
+    if (this.modal.kind === "help" || this.modal.kind === "notice") {
+      if (ev.name === "escape" || ev.name === "q" || ev.name === "?" || ev.name === "enter" || ev.name === " ") {
         this.modal = null;
         this.render();
       }
@@ -3673,7 +3828,9 @@ ${initialText}` : initialText;
       return;
     }
     if (this.modal.kind === "newTopicBoard") {
-      if (ev.name === "escape" || ev.name === "q" || ev.name === "h") {
+      const pageRows = Math.max(1, this.screen.rows - 6);
+      const half = Math.max(1, Math.floor(pageRows / 2));
+      if (ev.name === "escape" || ev.name === "q" || ev.name === "h" || ev.name === "left") {
         this.modal = null;
         this.render();
         return;
@@ -3691,7 +3848,46 @@ ${initialText}` : initialText;
         this.render();
         return;
       }
-      if (ev.name === "enter" || ev.name === "l") {
+      if (ev.name === "pagedown" || ev.ctrl && ev.name === "f" || ev.name === " ") {
+        this.modal.selectedIndex = Math.min(
+          this.modal.boards.length - 1,
+          this.modal.selectedIndex + pageRows
+        );
+        this.render();
+        return;
+      }
+      if (ev.name === "pageup" || ev.ctrl && ev.name === "b") {
+        this.modal.selectedIndex = Math.max(
+          0,
+          this.modal.selectedIndex - pageRows
+        );
+        this.render();
+        return;
+      }
+      if (ev.ctrl && ev.name === "d") {
+        this.modal.selectedIndex = Math.min(
+          this.modal.boards.length - 1,
+          this.modal.selectedIndex + half
+        );
+        this.render();
+        return;
+      }
+      if (ev.ctrl && ev.name === "u") {
+        this.modal.selectedIndex = Math.max(0, this.modal.selectedIndex - half);
+        this.render();
+        return;
+      }
+      if (ev.name === "home") {
+        this.modal.selectedIndex = 0;
+        this.render();
+        return;
+      }
+      if (ev.name === "G" || ev.name === "end") {
+        this.modal.selectedIndex = Math.max(0, this.modal.boards.length - 1);
+        this.render();
+        return;
+      }
+      if (ev.name === "enter" || ev.name === "l" || ev.name === "right") {
         const forum = this.modal.boards[this.modal.selectedIndex];
         if (forum) {
           this.startNewTopicTitleInput(forum);
@@ -3716,11 +3912,25 @@ ${initialText}` : initialText;
         }
         return;
       }
-      if (ev.name === "enter") {
-        const val = this.modal.value;
-        const submit = this.modal.onSubmit;
-        await submit(val);
-        return;
+      if (this.modal.multiline) {
+        if (ev.name === "enter" && ev.ctrl || ev.ctrl && ev.name === "s") {
+          const val = this.modal.value;
+          const submit = this.modal.onSubmit;
+          await submit(val);
+          return;
+        }
+        if (ev.name === "enter" && !ev.ctrl) {
+          this.modal.value += "\n";
+          this.render();
+          return;
+        }
+      } else {
+        if (ev.name === "enter" || ev.ctrl && ev.name === "s") {
+          const val = this.modal.value;
+          const submit = this.modal.onSubmit;
+          await submit(val);
+          return;
+        }
       }
       if (ev.name === "backspace") {
         const chars = Array.from(this.modal.value);
@@ -3774,13 +3984,28 @@ ${initialText}` : initialText;
       this.render();
       return;
     }
-    if (ev.ctrl && ev.name === "d" || ev.name === "pagedown") {
+    if (ev.name === "pagedown" || ev.ctrl && ev.name === "f" || ev.name === " ") {
+      this.topicIndex = Math.min(
+        Math.max(0, list.length - 1),
+        this.topicIndex + listRows
+      );
+      this.ensureTopicScroll(listRows);
+      this.render();
+      return;
+    }
+    if (ev.name === "pageup" || ev.ctrl && ev.name === "b") {
+      this.topicIndex = Math.max(0, this.topicIndex - listRows);
+      this.ensureTopicScroll(listRows);
+      this.render();
+      return;
+    }
+    if (ev.ctrl && ev.name === "d") {
       this.topicIndex = Math.min(Math.max(0, list.length - 1), this.topicIndex + half);
       this.ensureTopicScroll(listRows);
       this.render();
       return;
     }
-    if (ev.ctrl && ev.name === "u" || ev.name === "pageup") {
+    if (ev.ctrl && ev.name === "u") {
       this.topicIndex = Math.max(0, this.topicIndex - half);
       this.ensureTopicScroll(listRows);
       this.render();
@@ -3808,7 +4033,7 @@ ${initialText}` : initialText;
       }
       return;
     }
-    if (ev.name === "]" || ev.name === "m") {
+    if (ev.name === "]") {
       await this.loadTopics(true);
       return;
     }
@@ -3858,6 +4083,8 @@ ${initialText}` : initialText;
     }
   }
   async handleBoardsKey(ev) {
+    const pageRows = Math.max(1, this.screen.rows - 4);
+    const half = Math.max(1, Math.floor(pageRows / 2));
     if (ev.name === "escape" || ev.name === "q" || ev.name === "h" || ev.name === "left") {
       this.view = "topics";
       this.render();
@@ -3873,11 +4100,36 @@ ${initialText}` : initialText;
       this.render();
       return;
     }
+    if (ev.name === "pagedown" || ev.ctrl && ev.name === "f" || ev.name === " ") {
+      this.boardIndex = Math.min(this.boards.length - 1, this.boardIndex + pageRows);
+      this.render();
+      return;
+    }
+    if (ev.name === "pageup" || ev.ctrl && ev.name === "b") {
+      this.boardIndex = Math.max(0, this.boardIndex - pageRows);
+      this.render();
+      return;
+    }
+    if (ev.ctrl && ev.name === "d") {
+      this.boardIndex = Math.min(this.boards.length - 1, this.boardIndex + half);
+      this.render();
+      return;
+    }
+    if (ev.ctrl && ev.name === "u") {
+      this.boardIndex = Math.max(0, this.boardIndex - half);
+      this.render();
+      return;
+    }
     if (ev.name === "g") {
       this.pendingG = true;
       return;
     }
-    if (ev.name === "G") {
+    if (ev.name === "home") {
+      this.boardIndex = 0;
+      this.render();
+      return;
+    }
+    if (ev.name === "G" || ev.name === "end") {
       this.boardIndex = Math.max(0, this.boards.length - 1);
       this.render();
       return;
@@ -3910,12 +4162,22 @@ ${initialText}` : initialText;
       this.render();
       return;
     }
-    if (ev.ctrl && ev.name === "d" || ev.name === "pagedown" || ev.name === " ") {
+    if (ev.name === "pagedown" || ev.ctrl && ev.name === "f" || ev.name === " ") {
+      this.detailScroll = Math.min(maxScroll, this.detailScroll + bodyRows);
+      this.render();
+      return;
+    }
+    if (ev.name === "pageup" || ev.ctrl && ev.name === "b") {
+      this.detailScroll = Math.max(0, this.detailScroll - bodyRows);
+      this.render();
+      return;
+    }
+    if (ev.ctrl && ev.name === "d") {
       this.detailScroll = Math.min(maxScroll, this.detailScroll + half);
       this.render();
       return;
     }
-    if (ev.ctrl && ev.name === "u" || ev.name === "pageup") {
+    if (ev.ctrl && ev.name === "u") {
       this.detailScroll = Math.max(0, this.detailScroll - half);
       this.render();
       return;
@@ -3982,12 +4244,31 @@ ${initialText}` : initialText;
       await this.expandActiveFloorReplies();
       return;
     }
-    if (ev.name === "]" || ev.name === "m") {
+    if (ev.name === "]") {
       await this.loadMoreFloors();
       return;
     }
     if (ev.name === "R" && this.topicState) {
       await this.openTopic(this.topicState.detail.id);
+      return;
+    }
+    if (ev.name === "b") {
+      this.boardIndex = Math.max(
+        0,
+        this.boards.findIndex(
+          (b) => b.slug === this.currentBoard.slug && b.kind === this.currentBoard.kind
+        )
+      );
+      this.view = "boards";
+      this.render();
+      return;
+    }
+    if (ev.name === "n") {
+      this.openNewTopicFlow();
+      return;
+    }
+    if (ev.name === "N") {
+      await this.loadNotifications(false);
       return;
     }
     if (ev.name === "L") {
@@ -4027,7 +4308,22 @@ ${initialText}` : initialText;
       this.render();
       return;
     }
-    if (ev.ctrl && ev.name === "d" || ev.name === "pagedown") {
+    if (ev.name === "pagedown" || ev.ctrl && ev.name === "f" || ev.name === " ") {
+      this.notifIndex = Math.min(
+        Math.max(0, this.notifications.length - 1),
+        this.notifIndex + listRows
+      );
+      this.ensureNotifScroll(listRows);
+      this.render();
+      return;
+    }
+    if (ev.name === "pageup" || ev.ctrl && ev.name === "b") {
+      this.notifIndex = Math.max(0, this.notifIndex - listRows);
+      this.ensureNotifScroll(listRows);
+      this.render();
+      return;
+    }
+    if (ev.ctrl && ev.name === "d") {
       this.notifIndex = Math.min(
         Math.max(0, this.notifications.length - 1),
         this.notifIndex + half
@@ -4036,7 +4332,7 @@ ${initialText}` : initialText;
       this.render();
       return;
     }
-    if (ev.ctrl && ev.name === "u" || ev.name === "pageup") {
+    if (ev.ctrl && ev.name === "u") {
       this.notifIndex = Math.max(0, this.notifIndex - half);
       this.ensureNotifScroll(listRows);
       this.render();
@@ -4046,7 +4342,12 @@ ${initialText}` : initialText;
       this.pendingG = true;
       return;
     }
-    if (ev.name === "G") {
+    if (ev.name === "home") {
+      this.jumpTop();
+      this.render();
+      return;
+    }
+    if (ev.name === "G" || ev.name === "end") {
       this.notifIndex = Math.max(0, this.notifications.length - 1);
       this.ensureNotifScroll(listRows);
       this.render();
@@ -4100,6 +4401,38 @@ ${initialText}` : initialText;
     }
     if (ev.name === "R") {
       await this.loadNotifications(false);
+      return;
+    }
+    if (ev.name === "b") {
+      this.boardIndex = Math.max(
+        0,
+        this.boards.findIndex(
+          (b) => b.slug === this.currentBoard.slug && b.kind === this.currentBoard.kind
+        )
+      );
+      this.view = "boards";
+      this.render();
+      return;
+    }
+    if (ev.name === "n") {
+      this.openNewTopicFlow();
+      return;
+    }
+    if (ev.name === "L") {
+      await this.handleLoginOrLogout();
+      return;
+    }
+    if (ev.name === "o") {
+      const n = this.notifications[this.notifIndex];
+      if (n?.topic?.id) {
+        const url = this.client.resolveWebUrl(
+          n.topic.url || `/t/${n.topic.id}/`
+        );
+        await openSystemBrowser(url).catch(
+          (e) => this.setStatus(`\u6253\u5F00\u6D4F\u89C8\u5668\u5931\u8D25\uFF1A${formatUserError(e)}`, true)
+        );
+        this.setStatus(`\u5DF2\u5728\u6D4F\u89C8\u5668\u6253\u5F00\uFF1A${url}`);
+      }
     }
   }
   ensureTopicScroll(visibleRows) {
@@ -4297,39 +4630,48 @@ ${initialText}` : initialText;
   renderModalLines(cols, height) {
     const out = [];
     let cursor;
+    if (this.modal?.kind === "notice") {
+      out.push(style(` ${this.modal.title}`, ANSI.bold, ANSI.fgGreen));
+      out.push("");
+      const wrapped = wrapText(this.modal.message, Math.max(20, cols - 4));
+      for (const l of wrapped) {
+        if (out.length < height - 2) {
+          out.push(`  ${l}`);
+        }
+      }
+      out.push("");
+      out.push(style(" \u6309 Enter / Esc / \u7A7A\u683C\u5173\u95ED\u63D0\u793A", ANSI.fgGray));
+      while (out.length < height) out.push("");
+      return { lines: out };
+    }
     if (this.modal?.kind === "help") {
       const helpLines = [
-        style(" \u70E7\u997C\u8BBA\u575B TUI \xB7 Vim \u5FEB\u6377\u952E\u6307\u5357", ANSI.bold, ANSI.fgCyan),
+        style(" \u70E7\u997C\u8BBA\u575B TUI \xB7 \u7EDF\u4E00\u5FEB\u6377\u952E\u6307\u5357", ANSI.bold, ANSI.fgCyan),
         "",
-        " \u3010\u901A\u7528\u4E0E\u8D34\u5B50\u5217\u8868\u3011",
-        "   j / k, \u2193 / \u2191        \u5411\u4E0B / \u5411\u4E0A\u79FB\u52A8",
-        "   Ctrl+d / Ctrl+u     \u5411\u4E0B / \u5411\u4E0A\u7FFB\u534A\u9875",
-        "   gg / G              \u8DF3\u5230\u9876\u90E8 / \u5E95\u90E8",
-        "   Enter / l / \u2192       \u6253\u5F00\u9009\u4E2D\u8D34\u5B50",
-        "   b                   \u5207\u6362\u7248\u5757\uFF08\u542B\u4ECA\u65E5\u70ED\u8BAE\uFF09",
-        "   s                   \u5207\u6362\u6392\u5E8F\uFF08\u6700\u65B0\u56DE\u590D / \u6700\u65B0\u53D1\u5E03\uFF09",
-        "   ] / m               \u52A0\u8F7D\u4E0B\u4E00\u9875\u8D34\u5B50",
-        "   n                   \u53D1\u5E03\u65B0\u8D34\uFF08\u652F\u6301 Ctrl+E \u8C03\u5916\u90E8\u7F16\u8F91\u5668\uFF09",
-        "   N                   \u67E5\u770B\u901A\u77E5\u63D0\u9192\uFF08\u4E0D\u542B\u79C1\u4FE1\uFF09",
-        "   R                   \u5237\u65B0\u5F53\u524D\u89C6\u56FE",
-        "   o                   \u5728\u7CFB\u7EDF\u6D4F\u89C8\u5668\u6253\u5F00\u539F\u8D34",
-        "   L                   OIDC \u767B\u5F55 / \u9000\u51FA\u767B\u5F55",
-        "   q / Ctrl+c          \u9000\u51FA TUI",
+        " \u3010\u5168\u5C40\u5BFC\u822A\uFF08\u5404\u89C6\u56FE\u7EDF\u4E00\uFF09\u3011",
+        "   j / \u2193 , k / \u2191            \u5411\u4E0B / \u5411\u4E0A\u79FB\u52A8",
+        "   PgDn / Ctrl+f / Space    \u5411\u4E0B\u7FFB\u6574\u9875",
+        "   PgUp / Ctrl+b            \u5411\u4E0A\u7FFB\u6574\u9875",
+        "   Ctrl+d / Ctrl+u          \u5411\u4E0B / \u5411\u4E0A\u7FFB\u534A\u9875",
+        "   gg / Home , G / End      \u8DF3\u5230\u9876\u90E8 / \u5E95\u90E8",
+        "   Enter / l / \u2192            \u6253\u5F00 / \u786E\u8BA4",
+        "   h / \u2190 / Esc / q          \u8FD4\u56DE\u4E0A\u4E00\u9875\uFF08\u5217\u8868\u9875\u6309 q \u9000\u51FA\uFF09",
+        "   Q / Ctrl+c               \u76F4\u63A5\u9000\u51FA TUI",
+        "   ]                        \u52A0\u8F7D\u4E0B\u4E00\u9875\uFF08\u8D34\u5B50 / \u697C\u5C42 / \u901A\u77E5\u7EDF\u4E00\uFF09",
+        "   R                        \u5237\u65B0\u5F53\u524D\u89C6\u56FE",
+        "   o                        \u5728\u6D4F\u89C8\u5668\u6253\u5F00\u5F53\u524D\u8D34\u5B50",
+        "   b / n / N / L            \u5207\u7248\u5757 / \u53D1\u65B0\u8D34 / \u901A\u77E5 / \u767B\u5F55\u6216\u9000\u51FA",
         "",
-        " \u3010\u8D34\u5B50\u8BE6\u60C5\u3011",
-        "   } / Tab             \u9009\u4E2D\u4E0B\u4E00\u697C\u4F5C\u4E3A\u56DE\u590D\u76EE\u6807",
-        "   { / Shift+Tab       \u9009\u4E2D\u4E0A\u4E00\u697C\uFF08\u5230\u9876\u56DE\u4E3B\u8D34\uFF09",
-        "   0                   \u91CD\u7F6E\u56DE\u590D\u76EE\u6807\u4E3A\u4E3B\u8D34",
-        "   r                   \u56DE\u590D\u4E3B\u8D34\u6216\u5F53\u524D\u9009\u4E2D\u697C\u5C42\uFF08\u81EA\u52A8\u5E26 @\u7528\u6237\u540D #\u697C\u5C42\uFF09",
-        "   e                   \u5C55\u5F00\u5F53\u524D\u697C\u5C42\u7684\u66F4\u591A\u697C\u4E2D\u697C\u56DE\u590D",
-        "   ] / m               \u52A0\u8F7D\u66F4\u591A\u697C\u5C42",
-        "   h / \u2190 / Esc / q     \u8FD4\u56DE\u4E0A\u4E00\u89C6\u56FE",
+        " \u3010\u8D34\u5B50\u5217\u8868\u3011  s: \u5207\u6362\u6392\u5E8F\uFF08\u6700\u65B0\u56DE\u590D / \u6700\u65B0\u53D1\u5E03\uFF09",
+        " \u3010\u901A\u77E5\u5217\u8868\u3011  m: \u5168\u90E8\u901A\u77E5\u6807\u4E3A\u5DF2\u8BFB",
+        " \u3010\u8D34\u5B50\u8BE6\u60C5\u3011  }/Tab\u3001{/Shift+Tab: \u9009\u56DE\u590D\u76EE\u6807\u697C\u5C42  0: \u91CD\u7F6E\u4E3A\u4E3B\u8D34",
+        "               r: \u56DE\u590D\u4E3B\u8D34\u6216\u9009\u4E2D\u697C\u5C42  e: \u5C55\u5F00\u66F4\u591A\u697C\u4E2D\u697C",
+        " \u3010\u56DE\u590D/\u6B63\u6587\u8F93\u5165\u6846\u3011",
+        "   Enter                    \u6362\u884C",
+        "   Ctrl+Enter / Ctrl+S      \u53D1\u5E03 / \u53D1\u9001",
+        "   Ctrl+E / Ctrl+U / Esc    \u5916\u90E8\u7F16\u8F91\u5668 / \u6E05\u7A7A / \u53D6\u6D88",
         "",
-        " \u3010\u901A\u77E5\u5217\u8868\u3011",
-        "   Enter / l           \u76F4\u8FBE\u5BF9\u5E94\u8D34\u5B50\u53CA\u697C\u5C42",
-        "   m                   \u5168\u90E8\u901A\u77E5\u6807\u4E3A\u5DF2\u8BFB",
-        "",
-        style(" \u6309 Esc / q / Enter \u5173\u95ED\u5E2E\u52A9", ANSI.fgGray)
+        style(" \u6309 Esc / q / Enter / \u7A7A\u683C\u5173\u95ED\u5E2E\u52A9", ANSI.fgGray)
       ];
       for (let i = 0; i < height; i++) {
         out.push(truncateWidth(helpLines[i] ?? "", cols));
@@ -4392,20 +4734,27 @@ ${initialText}` : initialText;
       out.push(style(` ${this.modal.title}`, ANSI.bold, ANSI.fgCyan));
       out.push(style(` ${truncateWidth(this.modal.hint, cols - 2)}`, ANSI.fgGray));
       out.push("");
-      const wrapped = wrapText(
-        `> ${this.modal.value}`,
-        Math.max(20, cols - 4)
-      );
       const startRow = out.length;
-      for (const l of wrapped) {
-        if (out.length < height) {
-          out.push(`  ${l}`);
+      const availableRows = Math.max(1, height - startRow);
+      const wrapWidth = Math.max(20, cols - 6);
+      const logicalLines = this.modal.value.split("\n");
+      const displayRows = [];
+      for (let li = 0; li < logicalLines.length; li++) {
+        const prefix = this.modal.multiline ? `${String(li + 1).padStart(2, " ")} \u2502 ` : "> ";
+        const contPrefix = this.modal.multiline ? "   \u2502 " : "  ";
+        const wrapped = wrapText(logicalLines[li], wrapWidth);
+        for (let wi = 0; wi < wrapped.length; wi++) {
+          displayRows.push(`${wi === 0 ? prefix : contPrefix}${wrapped[wi]}`);
         }
       }
-      const lastLine = wrapped[wrapped.length - 1] ?? "> ";
+      const visibleSlice = displayRows.length > availableRows ? displayRows.slice(displayRows.length - availableRows) : displayRows;
+      for (const rowText of visibleSlice) {
+        out.push(`  ${rowText}`);
+      }
+      const lastRow = visibleSlice[visibleSlice.length - 1] ?? "> ";
       cursor = {
-        row: 1 + startRow + Math.max(0, wrapped.length - 1),
-        col: Math.min(cols - 1, 2 + stringWidth(lastLine))
+        row: 1 + startRow + Math.max(0, visibleSlice.length - 1),
+        col: Math.min(cols - 1, 2 + stringWidth(lastRow))
       };
       while (out.length < height) out.push("");
       return { lines: out, cursor };
@@ -4438,17 +4787,19 @@ ${initialText}` : initialText;
   renderHintsBar(cols) {
     let hints = "";
     if (this.modal?.kind === "input") {
-      hints = "Enter:\u63D0\u4EA4 | Ctrl+E:\u5916\u90E8\u7F16\u8F91\u5668 | Ctrl+U:\u6E05\u7A7A | Esc:\u53D6\u6D88";
+      hints = this.modal.multiline ? "Ctrl+Enter/Ctrl+S:\u53D1\u5E03 | Enter:\u6362\u884C | Ctrl+E:\u5916\u90E8\u7F16\u8F91\u5668 | Ctrl+U:\u6E05\u7A7A | Esc:\u53D6\u6D88" : "Enter:\u786E\u8BA4 | Ctrl+U:\u6E05\u7A7A | Esc:\u53D6\u6D88";
     } else if (this.modal?.kind === "postingNotice") {
       hints = "Enter:\u786E\u8BA4\u5DF2\u9605\u8BFB(\u5012\u8BA1\u65F6\u7ED3\u675F\u540E) | Esc:\u53D6\u6D88";
+    } else if (this.modal?.kind === "notice") {
+      hints = "Enter/Esc/\u7A7A\u683C:\u5173\u95ED\u63D0\u793A";
     } else if (this.view === "topics") {
-      hints = "j/k:\u79FB\u52A8 Enter:\u770B\u8D34 b:\u7248\u5757 s:\u6392\u5E8F ]:\u66F4\u591A n:\u53D1\u8D34 N:\u901A\u77E5 R:\u5237\u65B0 o:\u6D4F\u89C8\u5668 L:\u767B\u5F55/\u9000\u51FA ?:\u5E2E\u52A9 q:\u9000\u51FA";
+      hints = "j/k/\u2191/\u2193:\u79FB\u52A8 PgUp/PgDn/Space:\u7FFB\u9875 Enter:\u770B\u8D34 ]:\u4E0B\u4E00\u9875 b:\u7248\u5757 s:\u6392\u5E8F n:\u53D1\u8D34 N:\u901A\u77E5 R:\u5237\u65B0 o:\u6D4F\u89C8\u5668 L:\u767B\u5F55 ?:\u5E2E\u52A9 q:\u9000\u51FA";
     } else if (this.view === "detail") {
-      hints = "j/k:\u6EDA\u52A8 }/{:\u9009\u697C\u5C42 0:\u4E3B\u8D34 r:\u56DE\u590D e:\u5C55\u5F00\u697C\u4E2D\u697C ]:\u66F4\u591A\u697C\u5C42 R:\u5237\u65B0 o:\u6D4F\u89C8\u5668 h/q:\u8FD4\u56DE ?:\u5E2E\u52A9";
+      hints = "j/k/\u2191/\u2193:\u6EDA\u52A8 PgUp/PgDn/Space:\u7FFB\u9875 }/{:\u9009\u697C\u5C42 0:\u4E3B\u8D34 r:\u56DE\u590D e:\u697C\u4E2D\u697C ]:\u4E0B\u4E00\u9875 R:\u5237\u65B0 o:\u6D4F\u89C8\u5668 h/Esc:\u8FD4\u56DE ?:\u5E2E\u52A9";
     } else if (this.view === "notifications") {
-      hints = "j/k:\u79FB\u52A8 Enter:\u76F4\u8FBE\u8D34\u5B50 m:\u5168\u90E8\u5DF2\u8BFB ]:\u66F4\u591A R:\u5237\u65B0 h/q:\u8FD4\u56DE";
+      hints = "j/k/\u2191/\u2193:\u79FB\u52A8 PgUp/PgDn/Space:\u7FFB\u9875 Enter:\u76F4\u8FBE\u8D34\u5B50 m:\u5168\u90E8\u5DF2\u8BFB ]:\u4E0B\u4E00\u9875 R:\u5237\u65B0 o:\u6D4F\u89C8\u5668 h/Esc:\u8FD4\u56DE";
     } else if (this.view === "boards") {
-      hints = "j/k:\u9009\u62E9\u7248\u5757 Enter:\u786E\u8BA4 Esc/q:\u8FD4\u56DE";
+      hints = "j/k/\u2191/\u2193:\u9009\u62E9\u7248\u5757 PgUp/PgDn:\u7FFB\u9875 Enter:\u786E\u8BA4 h/Esc:\u8FD4\u56DE";
     }
     return style(truncateWidth(` ${hints}`, cols), ANSI.fgGray);
   }

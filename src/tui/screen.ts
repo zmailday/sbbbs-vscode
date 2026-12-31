@@ -15,6 +15,8 @@ export const ANSI = {
   bgGray: '\x1b[100m',
   altScreenOn: '\x1b[?1049h',
   altScreenOff: '\x1b[?1049l',
+  modifyOtherKeysOn: '\x1b[>4;1m',
+  modifyOtherKeysOff: '\x1b[>4;0m',
   cursorHide: '\x1b[?25l',
   cursorShow: '\x1b[?25h',
   clearScreen: '\x1b[2J',
@@ -53,7 +55,11 @@ export class TerminalScreen {
     }
     process.stdin.resume();
     process.stdout.write(
-      ANSI.altScreenOn + ANSI.cursorHide + ANSI.clearScreen + ANSI.home
+      ANSI.altScreenOn +
+        ANSI.modifyOtherKeysOn +
+        ANSI.cursorHide +
+        ANSI.clearScreen +
+        ANSI.home
     );
   }
 
@@ -65,7 +71,9 @@ export class TerminalScreen {
       process.stdin.setRawMode(false);
     }
     process.stdin.pause();
-    process.stdout.write(ANSI.cursorShow + ANSI.altScreenOff);
+    process.stdout.write(
+      ANSI.modifyOtherKeysOff + ANSI.cursorShow + ANSI.altScreenOff
+    );
   }
 
   public resume(): void {
@@ -77,7 +85,11 @@ export class TerminalScreen {
     }
     process.stdin.resume();
     process.stdout.write(
-      ANSI.altScreenOn + ANSI.cursorHide + ANSI.clearScreen + ANSI.home
+      ANSI.altScreenOn +
+        ANSI.modifyOtherKeysOn +
+        ANSI.cursorHide +
+        ANSI.clearScreen +
+        ANSI.home
     );
   }
 
@@ -98,7 +110,9 @@ export class TerminalScreen {
       }
     }
     process.stdin.pause();
-    process.stdout.write(ANSI.reset + ANSI.cursorShow + ANSI.altScreenOff);
+    process.stdout.write(
+      ANSI.reset + ANSI.modifyOtherKeysOff + ANSI.cursorShow + ANSI.altScreenOff
+    );
   }
 
   public render(lines: string[], showCursorAt?: { row: number; col: number }): void {

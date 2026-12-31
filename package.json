@@ -2,7 +2,7 @@
   "name": "sbbbs-vscode",
   "displayName": "烧饼论坛 (sb.sb)",
   "description": "在 VS Code 中使用虚拟文档、Comment API 与 Vim 风格终端 TUI 浏览、发贴和回复烧饼论坛（sb.sb）",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "publisher": "sbbbs-community",
   "license": "MIT",
   "repository": {
@@ -370,7 +370,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node esbuild.mjs --test && node --test dist-test/*.test.js",
     "tui": "node dist/tui.js",
-    "package": "npm run build && npx --yes @vscode/vsce package --no-dependencies -o release/sbbbs-vscode-0.1.0.vsix",
+    "package": "npm run build && npx --yes @vscode/vsce package --no-dependencies -o release/sbbbs-vscode-1.0.0.vsix",
     "vscode:prepublish": "npm run build"
   },
   "devDependencies": {

@@ -95,6 +95,7 @@ test('buildTopicDocument maps topic, floor headers, sub-replies, and expansion a
 
   const model = buildTopicDocument(state, 'https://sb.sb');
   assert.equal(model.topicHeaderLine, 0);
+  assert.ok(model.topicFooterLine > model.topicReplyAnchorLine);
   assert.ok(model.markdown.startsWith('\n\n# [精华] 测试贴子标题'));
   assert.equal(model.images.length, 1);
   assert.equal(model.images[0].url, 'https://sb.sb.sb/attachments/a/pic.webp');

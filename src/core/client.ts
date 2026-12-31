@@ -383,7 +383,7 @@ export class SbbbsClient {
       headers: {
         Accept: 'image/*,*/*;q=0.8',
         Referer: `${this.getBaseUrl()}/`,
-        'User-Agent': 'sbbbs-vscode/0.1.0',
+        'User-Agent': 'sbbbs-vscode/1.0.0',
       },
       signal: AbortSignal.timeout(20_000),
     });
@@ -528,7 +528,7 @@ export class SbbbsClient {
     for (let attempt = 0; attempt < 2; attempt++) {
       const headers: Record<string, string> = {
         Accept: 'application/json',
-        'User-Agent': 'sbbbs-vscode/0.1.0',
+        'User-Agent': 'sbbbs-vscode/1.0.0',
       };
       if (accessToken) {
         headers.Authorization = `Bearer ${accessToken}`;
